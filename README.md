@@ -1,5 +1,9 @@
 # webhook-go
 
+> 当前仓库已归档，请使用 [bajins/tool-gin](https://github.com/bajins/tool-gin)。
+>
+> 新库的 Webhook 自动部署支持以下第三方平台：GitHub、Gitea、Gogs、Forgejo、GitLab、Gitee、Bitbucket Cloud / Data Center、Azure DevOps、CODING。
+
 接收 GitHub、Gitea、Gogs 的 push webhook，校验签名后在服务器上自动执行部署脚本。仅使用 Go 标准库，单二进制即可运行。
 
 ## 快速开始
