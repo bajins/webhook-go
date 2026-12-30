@@ -68,6 +68,8 @@ func (a *app) handleIndex(w http.ResponseWriter, r *http.Request) {
 // 依次校验请求方法、事件头、报文大小与内容，热加载配置后按仓库校验签名并入队部署。
 func (a *app) handleWebhook(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
+		// 非 POST 请求返回 405，并按 HTTP 规范声明允许的方法
+		w.Header().Set("Allow", http.MethodPost)
 		writeJSON(w, http.StatusMethodNotAllowed, webhookResponse{Code: http.StatusMethodNotAllowed, Error: "Error Method or unknow request url"})
 		return
 	}

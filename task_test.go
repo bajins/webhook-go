@@ -3,6 +3,9 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -168,6 +171,30 @@ func TestDeployerStopsOnFirstFailure(t *testing.T) {
 	run.mu.Unlock()
 	if len(calls) != 1 || calls[0] != "a.sh" {
 		t.Fatalf("首条命令失败后应停止，实际调用 %v", calls)
+	}
+}
+
+// TestRunShellCommandWaitDelay 验证脚本遗留的后台进程持有输出管道时，命令仍能在超时后经 WaitDelay 返回。
+func TestRunShellCommandWaitDelay(t *testing.T) {
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("环境缺少 sh，跳过")
+	}
+	scriptPath := filepath.Join(t.TempDir(), "hold_pipe.sh")
+	// 后台 sleep 继承 stdout/stderr 并持有管道，wait 让 sh 存活到被超时杀掉
+	if err := os.WriteFile(scriptPath, []byte("sleep 10 & echo started; wait\n"), 0o644); err != nil {
+		t.Fatalf("写入测试脚本失败: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err := runShellCommand(ctx, scriptPath)
+	elapsed := time.Since(start)
+	if err == nil {
+		t.Fatal("后台进程持有管道且命令已被超时取消，应返回错误")
+	}
+	if elapsed >= 4*time.Second {
+		t.Fatalf("命令耗时 %s，后台进程持有管道时未在 WaitDelay 内返回", elapsed)
 	}
 }
 

@@ -2,7 +2,7 @@ package main
 
 // 程序入口：解析启动参数，加载配置并构建部署器与 HTTP 服务器。
 // 收到 SIGINT/SIGTERM 后先停止接收新请求并等待在途请求结束，再等待部署任务完成，实现优雅退出；
-// 仅启动阶段配置加载失败会终止进程。
+// 仅启动阶段参数校验或配置加载失败会终止进程。
 
 import (
 	"context"
@@ -29,6 +29,11 @@ func main() {
 	commandTimeout := flag.Duration("timeout", 10*time.Minute, "单条部署命令的超时时间")
 	retries := flag.Int("retries", 2, "部署失败后的重试次数")
 	flag.Parse()
+
+	// 非法值会让超时/重试逻辑失去意义，启动阶段直接拒绝
+	if *retries < 0 || *commandTimeout <= 0 {
+		log.Fatalf("启动参数无效: -retries 必须 >= 0，-timeout 必须 > 0（当前 -retries=%d, -timeout=%s）", *retries, *commandTimeout)
+	}
 
 	store, err := newConfigStore(configPath)
 	if err != nil {

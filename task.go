@@ -28,6 +28,11 @@ var (
 // ctx 用于超时与取消；script 为脚本路径。
 type commandRunner func(ctx context.Context, script string) (string, error)
 
+// commandWaitDelay 限制 shell 被终止后等待输出管道关闭的时长。
+// 脚本可能留下持有 stdout/stderr 的后台进程，只杀 sh 不会让管道 EOF；
+// 该上限到期后强制关闭管道，避免命令超时与优雅退出被无限期阻塞。
+const commandWaitDelay = 2 * time.Second
+
 // runShellCommand 通过 sh 执行脚本，返回标准输出与标准错误合并后的内容。
 // ctx 用于控制命令超时与取消；script 为脚本路径，相对路径先解析为绝对路径。
 func runShellCommand(ctx context.Context, script string) (string, error) {
@@ -35,7 +40,11 @@ func runShellCommand(ctx context.Context, script string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	out, err := exec.CommandContext(ctx, "sh", absPath).CombinedOutput()
+	cmd := exec.CommandContext(ctx, "sh", absPath)
+	// 上下文取消只杀 sh 本身，后台进程仍可能持有输出管道；
+	// WaitDelay 到期后强制关闭管道，保证 CombinedOutput 不会无限等待 EOF。
+	cmd.WaitDelay = commandWaitDelay
+	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
 

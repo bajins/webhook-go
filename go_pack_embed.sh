@@ -12,10 +12,14 @@ project_path=$(
 # 脚本当前目录名，作为二进制文件名前缀
 project_name="${project_path##*/}"
 
+# 切到脚本所在目录，保证 build/ 产物落在仓库内，不受调用方当前目录影响
+cd "$project_path"
+
 mkdir -p build
 
-# 遍历 go 支持的全部 os/arch 组合
-for item in $(go tool dist list); do
+# 先获取全部 os/arch 组合，命令失败时在 set -e 下直接终止脚本
+dist_list=$(go tool dist list)
+for item in ${dist_list}; do
   os=${item%/*}
   arch=${item#*/}
 
