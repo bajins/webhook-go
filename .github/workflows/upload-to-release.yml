@@ -1,33 +1,58 @@
+# .github/workflows/upload-to-release.yml
+
 name: Go Release
 
 on:
-  release:
-    types: [created]
+  push:
+    tags: ['v*']
 
 jobs:
-  release-matrix:
+  release:
     if: github.repository == 'bajins/webhook-go'
     name: Build and upload release assets
     runs-on: ubuntu-latest
+
     steps:
       - name: Check out source code
         uses: actions/checkout@v7
+        with:
+          # 需要完整历史与标签，才能找到上一个版本并生成区间提交说明
+          fetch-depth: 0
+
       - name: Install Go
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+          cache: true
+
       - name: Verify
         run: |
           go vet ./...
           go test -race ./...
+
       - name: Build release binaries
         run: bash go_pack_embed.sh
+
+      - name: Generate release notes
+        id: notes
+        run: |
+          previous=$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || true)
+          {
+            echo "body<<RELEASE_NOTES_EOF"
+            bash release_notes.sh "$previous" "$GITHUB_REF_NAME" "${{ github.repository }}"
+            if [ -n "$previous" ]; then
+              echo
+              echo "**完整变更**: https://github.com/${{ github.repository }}/compare/${previous}...${GITHUB_REF_NAME}"
+            fi
+            echo "RELEASE_NOTES_EOF"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Upload to release
         uses: xresloader/upload-to-github-release@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.PERSONAL_TOKEN }}
         with:
-          file: "build/webhook-go*;*.tar.gz;*.zip"
+          file: "build/webhook-go*"
           tags: true
           draft: false
-          update_latest_release: true
+          default_release_body: ${{ steps.notes.outputs.body }}
+          update_release_body: ${{ steps.notes.outputs.body }}
+          token: ${{ secrets.PERSONAL_TOKEN }}
