@@ -3,6 +3,7 @@ package main
 import (
 	"flag"
 	"log"
+	"time"
 )
 
 // 获取地址，如果没传默认值为0.0.0.0
@@ -30,7 +31,7 @@ func main() {
 		log.Fatal("加载配置失败: ", err)
 	}
 
-	listenErr := StartService(Host(), Port(), store)
+	listenErr := StartService(Host(), Port(), store, 10*time.Minute, 2)
 	if listenErr != nil {
 		log.Fatal("ListenAndServer error: ", listenErr)
 	}

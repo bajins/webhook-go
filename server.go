@@ -2,20 +2,25 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"strings"
+	"time"
 	"webhook-go/utils"
 )
 
 // StartService 启动服务
-func StartService(address string, port string, store *configStore) error {
+// commandTimeout 为单条部署命令的超时时间，retries 为部署失败后的重试次数。
+func StartService(address string, port string, store *configStore, commandTimeout time.Duration, retries int) error {
+	dep := newDeployer(context.Background(), runShellCommand, commandTimeout, retries)
 	http.HandleFunc("/", index)
 	http.HandleFunc("/webHooks", func(w http.ResponseWriter, r *http.Request) {
-		webHooks(w, r, store)
+		webHooks(w, r, store, dep)
 	})
 
 	utils.Log2file(fmt.Sprintf("service starting... %s:%s", address, port), "")
@@ -29,7 +34,7 @@ func index(w http.ResponseWriter, r *http.Request) {
 }
 
 // 自动编译
-func webHooks(w http.ResponseWriter, r *http.Request, store *configStore) {
+func webHooks(w http.ResponseWriter, r *http.Request, store *configStore, dep *deployer) {
 	// 每次请求尝试热加载配置；失败时记录日志并继续使用上一份快照
 	if err := store.Reload(); err != nil {
 		log.Printf("重载配置失败，继续使用上一份配置: %v", err)
@@ -100,9 +105,19 @@ func webHooks(w http.ResponseWriter, r *http.Request, store *configStore) {
 		fmt.Fprintln(w, "{\"code\":200, \"error\":\"Signature error\"}")
 		return
 	}
+	// 入队成功后再响应 OK；队列已满或部署器已关闭时拒绝任务并返回 429
+	if err := dep.Enqueue(task{repo: id, config: cfg}); err != nil {
+		if errors.Is(err, ErrQueueFull) {
+			utils.Log2file("部署队列已满，任务被拒绝", cfg.LogName(id))
+		} else {
+			utils.Log2file("部署服务已关闭，任务被拒绝", cfg.LogName(id))
+		}
+		w.WriteHeader(http.StatusTooManyRequests)
+		fmt.Fprintln(w, "{\"code\":429, \"error\":\"Deploy queue is full\"}")
+		return
+	}
 	fmt.Fprintln(w, "{\"code\":200, \"description\":\"OK\"}")
 	utils.Log2file("验证通过,启动部署任务", cfg.Logfile)
-	AddNewTask(id, cfg)
 }
 
 // VerifySignature 验证Signature
