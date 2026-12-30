@@ -3,8 +3,6 @@ package main
 import (
 	"flag"
 	"log"
-	"os"
-	"webhook-go/utils"
 )
 
 // 获取地址，如果没传默认值为0.0.0.0
@@ -27,12 +25,12 @@ func Port() (port string) {
 }
 
 func main() {
-	if err := LoadConfig(); err != nil {
-		utils.Log2file(err.Error(), "")
-		os.Exit(1)
+	store, err := newConfigStore(configPath)
+	if err != nil {
+		log.Fatal("加载配置失败: ", err)
 	}
 
-	listenErr := StartService(Host(), Port())
+	listenErr := StartService(Host(), Port(), store)
 	if listenErr != nil {
 		log.Fatal("ListenAndServer error: ", listenErr)
 	}

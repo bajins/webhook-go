@@ -7,16 +7,16 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"os"
-	"reflect"
 	"strings"
 	"webhook-go/utils"
 )
 
 // StartService 启动服务
-func StartService(address string, port string) error {
+func StartService(address string, port string, store *configStore) error {
 	http.HandleFunc("/", index)
-	http.HandleFunc("/webHooks", webHooks)
+	http.HandleFunc("/webHooks", func(w http.ResponseWriter, r *http.Request) {
+		webHooks(w, r, store)
+	})
 
 	utils.Log2file(fmt.Sprintf("service starting... %s:%s", address, port), "")
 	return http.ListenAndServe(fmt.Sprintf("%s:%s", address, port), nil)
@@ -29,11 +29,12 @@ func index(w http.ResponseWriter, r *http.Request) {
 }
 
 // 自动编译
-func webHooks(w http.ResponseWriter, r *http.Request) {
-	if err := LoadConfig(); err != nil {
-		utils.Log2file(err.Error(), "")
-		os.Exit(1)
+func webHooks(w http.ResponseWriter, r *http.Request, store *configStore) {
+	// 每次请求尝试热加载配置；失败时记录日志并继续使用上一份快照
+	if err := store.Reload(); err != nil {
+		log.Printf("重载配置失败，继续使用上一份配置: %v", err)
 	}
+	configs := store.Get()
 	if strings.ToUpper(r.Method) != "POST" {
 		fmt.Fprintln(w, "{\"code\":200, \"error\":\"Error Method or unknow request url\"}")
 		return
@@ -87,21 +88,21 @@ func webHooks(w http.ResponseWriter, r *http.Request) {
 	}
 	id := contentMap["repository"].(map[string]interface{})["full_name"].(string)
 	//id = strings.ToLower(id)
-	config := config[id]
-	log.Println("full_name：", id, "，当前配置：", config)
-	if reflect.DeepEqual(config, Config{}) {
+	cfg, ok := configs[id]
+	log.Println("full_name：", id, "，当前配置：", cfg)
+	if !ok {
 		fmt.Fprintln(w, "{\"code\":200, \"error\":\"Config is not found\"}")
 		return
 	}
 
-	if !VerifySignature(r.Header, string(bodyContent), config.Secret) {
-		utils.Log2file("验证失败", config.Logfile)
+	if !VerifySignature(r.Header, string(bodyContent), cfg.Secret) {
+		utils.Log2file("验证失败", cfg.Logfile)
 		fmt.Fprintln(w, "{\"code\":200, \"error\":\"Signature error\"}")
 		return
 	}
 	fmt.Fprintln(w, "{\"code\":200, \"description\":\"OK\"}")
-	utils.Log2file("验证通过,启动部署任务", config.Logfile)
-	AddNewTask(id)
+	utils.Log2file("验证通过,启动部署任务", cfg.Logfile)
+	AddNewTask(id, cfg)
 }
 
 // VerifySignature 验证Signature
