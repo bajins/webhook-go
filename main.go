@@ -1,39 +1,80 @@
 package main
 
+// 程序入口：解析启动参数，加载配置并构建部署器与 HTTP 服务器。
+// 收到 SIGINT/SIGTERM 后先停止接收新请求并等待在途请求结束，再等待部署任务完成，实现优雅退出；
+// 仅启动阶段配置加载失败会终止进程。
+
 import (
+	"context"
+	"errors"
 	"flag"
+	"fmt"
 	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
 	"time"
+
+	"webhook-go/utils"
 )
 
-// 获取地址，如果没传默认值为0.0.0.0
-func Host() (host string) {
-	flag.StringVar(&host, "h", "0.0.0.0", "默认地址:0.0.0.0")
-	flag.Parse()
-	return host
-}
-
-// 获取传入参数的端口，如果没传默认值为8000
-func Port() (port string) {
-	flag.StringVar(&port, "p", "8000", "默认端口:8000")
-	flag.Parse()
-	return port
-
-	//if len(os.Args[1:]) == 0 {
-	//	return ":8000"
-	//}
-	//return ":" + os.Args[1]
-}
-
+// main 解析启动参数并启动 webhook 服务。
+// -h 为监听地址（默认 0.0.0.0）；-p 为监听端口（默认 8000）；
+// -timeout 为单条部署命令的超时时间（默认 10m）；-retries 为部署失败后的重试次数（默认 2）。
 func main() {
+	host := flag.String("h", "0.0.0.0", "监听地址")
+	port := flag.String("p", "8000", "监听端口")
+	commandTimeout := flag.Duration("timeout", 10*time.Minute, "单条部署命令的超时时间")
+	retries := flag.Int("retries", 2, "部署失败后的重试次数")
+	flag.Parse()
+
 	store, err := newConfigStore(configPath)
 	if err != nil {
+		utils.Log2file(err.Error(), "")
 		log.Fatal("加载配置失败: ", err)
 	}
 
-	listenErr := StartService(Host(), Port(), store, 10*time.Minute, 2)
-	if listenErr != nil {
-		log.Fatal("ListenAndServer error: ", listenErr)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	dep := newDeployer(ctx, runShellCommand, *commandTimeout, *retries)
+
+	srv := &http.Server{
+		Addr:              net.JoinHostPort(*host, *port),
+		Handler:           newHandler(store, dep),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
 
+	errCh := make(chan error, 1)
+	go func() { errCh <- srv.ListenAndServe() }()
+	utils.Log2file(fmt.Sprintf("service starting... %s", srv.Addr), "")
+	log.Printf("service starting... %s", srv.Addr)
+
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+
+	select {
+	case err := <-errCh:
+		// 只有非正常关闭的监听错误才终止进程
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatal("ListenAndServe error: ", err)
+		}
+	case sig := <-sigCh:
+		log.Printf("收到信号 %s，开始优雅退出", sig)
+		// 先关闭 HTTP 服务并等待在途请求处理完，再等待部署队列中的任务完成
+		httpCtx, httpCancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer httpCancel()
+		if err := srv.Shutdown(httpCtx); err != nil {
+			log.Printf("HTTP 服务关闭超时: %v", err)
+		}
+		deployCtx, deployCancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer deployCancel()
+		if err := dep.Shutdown(deployCtx); err != nil {
+			log.Printf("部署任务未在期限内完成: %v", err)
+		}
+	}
 }

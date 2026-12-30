@@ -7,7 +7,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"crypto/hmac"
 	"crypto/sha1"
 	"crypto/sha256"
@@ -21,7 +20,6 @@ import (
 	"mime"
 	"net/http"
 	"strings"
-	"time"
 
 	"webhook-go/utils"
 )
@@ -48,15 +46,6 @@ type webhookPayload struct {
 type app struct {
 	configs  *configStore
 	deployer *deployer
-}
-
-// StartService 启动服务。
-// address/port 为监听地址与端口；store 提供配置快照；
-// commandTimeout 为单条部署命令的超时时间；retries 为部署失败后的重试次数。
-func StartService(address string, port string, store *configStore, commandTimeout time.Duration, retries int) error {
-	dep := newDeployer(context.Background(), runShellCommand, commandTimeout, retries)
-	utils.Log2file(fmt.Sprintf("service starting... %s:%s", address, port), "")
-	return http.ListenAndServe(fmt.Sprintf("%s:%s", address, port), newHandler(store, dep))
 }
 
 // newHandler 构建 HTTP 路由：/ 返回服务状态，/webHooks 接收 push webhook。
