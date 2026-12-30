@@ -1,39 +1,16 @@
 package utils
 
+// 加密相关工具，仅保留 webhook 签名校验所需的两种 HMAC 摘要算法。
+
 import (
 	"crypto/hmac"
-	"crypto/md5"
 	"crypto/sha1"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
-	"golang.org/x/crypto/scrypt"
 )
 
-// MD5 生成32位MD5
-func MD5(text string) string {
-	ctx := md5.New()
-	ctx.Write([]byte(text))
-	return hex.EncodeToString(ctx.Sum(nil))
-}
-
-func MD5Byte(data []byte) string {
-	_md5 := md5.New()
-	_md5.Write(data)
-	return hex.EncodeToString(_md5.Sum([]byte("")))
-}
-
-// NewPass 通过scrypt生成密码
-func NewPass(passwd, salt string) (string, error) {
-	dk, err := scrypt.Key([]byte(passwd), []byte(salt), 16384, 8, 1, 32)
-	if err != nil {
-		return "", err
-	}
-
-	return hex.EncodeToString(dk), nil
-}
-
-// ComputeHash1 计算hash1
+// ComputeHash1 计算 HMAC-SHA1 并返回十六进制字符串。
+// message 为待签名内容；secret 为签名密钥。
 func ComputeHash1(message string, secret string) string {
 	h := hmac.New(sha1.New, []byte(secret))
 	h.Write([]byte(message))
@@ -41,17 +18,12 @@ func ComputeHash1(message string, secret string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// ComputeHmacSha256 计算HmacSha256
+// ComputeHmacSha256 计算 HMAC-SHA256 并返回十六进制字符串。
+// message 为待签名内容；secret 为签名密钥。
 func ComputeHmacSha256(message string, secret string) string {
 	key := []byte(secret)
 	h := hmac.New(sha256.New, key)
 	h.Write([]byte(message))
 	// 转成十六进制
 	return hex.EncodeToString(h.Sum(nil))
-
-}
-
-// EncodeBase64 编码Base64
-func EncodeBase64(str string) string {
-	return base64.StdEncoding.EncodeToString([]byte(str))
 }
