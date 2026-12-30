@@ -10,6 +10,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync/atomic"
 )
@@ -39,17 +40,28 @@ type configStore struct {
 	current atomic.Pointer[map[string]Config]
 }
 
-// newConfigStore 加载并校验配置文件，并在启动时打印一次当前配置。
+// newConfigStore 加载并校验配置文件，并在启动时打印一次当前仓库列表（不输出密钥）。
 // path 为配置文件路径；加载失败时返回错误，由调用方在启动阶段终止进程。
 func newConfigStore(path string) (*configStore, error) {
 	configs, err := loadConfig(path)
 	if err != nil {
 		return nil, err
 	}
-	log.Println("当前加载的配置：", configs)
+	log.Println("当前加载的仓库：", configRepoNames(configs))
 	store := &configStore{path: path}
 	store.current.Store(&configs)
 	return store, nil
+}
+
+// configRepoNames 返回排序后的仓库名列表，用于启动日志。
+// configs 为已校验的配置集合；只输出键，避免把包含 secret 的配置对象写入日志。
+func configRepoNames(configs map[string]Config) []string {
+	names := make([]string, 0, len(configs))
+	for repo := range configs {
+		names = append(names, repo)
+	}
+	sort.Strings(names)
+	return names
 }
 
 // Reload 重新加载配置文件，成功时原子替换快照；失败时不改动现有快照。
